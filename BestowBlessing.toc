@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: BestowBlessing
+## Notes: One button that casts the best Blessing (Might, Wisdom or Kings) on your target.
+## IconTexture: Interface\Icons\INV_Misc_Ticket_Tarot_Blessing
+## Version: 0.1.0
+## SavedVariables: BestowBlessingDB
+
+Decide.lua
+Spells.lua
+Auras.lua
+Profile.lua
+Hotbar.lua
+Button.lua
+Options.lua
+Core.lua

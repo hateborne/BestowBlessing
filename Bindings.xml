@@ -1,0 +1,4 @@
+<Bindings>
+	<!-- Optional key: clicks the hidden casting button directly, no macro needed. Labels are set in Core.lua. -->
+	<Binding name="CLICK BestowBlessingButton:LeftButton" category="ADDONS"/>
+</Bindings>
