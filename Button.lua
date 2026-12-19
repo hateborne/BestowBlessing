@@ -166,7 +166,7 @@ function Button.OnGameError(message)
     local p = lastPress
     if not p or IsSecret(message) or GetTime() - p.time > ERROR_WINDOW then return end
     local tooLow = message == (SPELL_FAILED_LOWLEVEL or "Target is too low level")
-    if not tooLow and not (ns.db and ns.db.announce) then return end
+    if not tooLow and not ns.showLogic then return end
     lastPress = nil -- one message per press
     print(string.format(ns.TAG .. "Game refused %s on %s (level %d): %s",
         ns.Decide.Title(p.key, p.rank), ns.Decide.PlayerText(p.name), p.level, message))
@@ -196,7 +196,7 @@ btn:SetScript("PostClick", function()
     end
     local d = Button.decisions[state]
     if not d or not STATE_UNIT[state] then return end
-    if ns.db and ns.db.announce then
+    if ns.showLogic then
         PrintDecision("", d)
     elseif not d.key then
         print(ns.TAG .. d.reason) -- nothing was cast: always say why
@@ -257,6 +257,7 @@ local function DecideFor(unit)
         lean = lean,
         leanSource = leanSource,
         tank = tank,
+        preferred = ns.Prefs.Get(unit),
         known = known,
         tooLow = tooLow,
         ranks = ranks,

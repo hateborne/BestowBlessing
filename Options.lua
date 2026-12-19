@@ -30,7 +30,47 @@ local function AddSlider(parent, anchor, key, label, minV, maxV, step, toText)
     return slider
 end
 
---- Builds the canvas panel and registers it under Settings > AddOns.
+--- "icon Blessing of Kings", for the preference dropdown.
+local function BlessingText(key)
+    local id = ns.Spells.RANKS[key][1].id
+    local icon = C_Spell.GetSpellTexture(id)
+    local name = C_Spell.GetSpellName(id) or "Blessing of " .. key:sub(1, 1) .. key:sub(2):lower()
+    return (icon and string.format("|T%s:18:18:0:0:64:64:5:59:5:59|t ", icon) or "") .. name
+end
+
+--- Adds the "Preferred Blessing" section (every class).
+local function AddPreference(panel, anchor, x, y)
+    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    title:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", x, y)
+    title:SetText("My preferred blessing")
+
+    local note = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    note:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+    note:SetWidth(560)
+    note:SetJustifyH("LEFT")
+    note:SetText("Paladins who use BestowBlessing will cast this on you when they can. "
+        .. "With no preference, their addon chooses for you.")
+
+    local dropdown = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
+    dropdown:SetPoint("TOPLEFT", note, "BOTTOMLEFT", 0, -10)
+    dropdown:SetWidth(250)
+    dropdown:SetupMenu(function(_, root)
+        local function IsSelected(key) return (ns.Prefs.GetMine() or "NONE") == key end
+        local function Select(key) ns.Prefs.SetMine(key ~= "NONE" and key or nil) end
+        root:CreateRadio("No preference", IsSelected, Select, "NONE")
+        for _, key in ipairs({ ns.Decide.MIGHT, ns.Decide.WISDOM, ns.Decide.KINGS }) do
+            root:CreateRadio(BlessingText(key), IsSelected, Select, key)
+        end
+    end)
+end
+
+--- Registers the panel under Settings > AddOns.
+local function Register(panel)
+    category = Settings.RegisterCanvasLayoutCategory(panel, "BestowBlessing")
+    Settings.RegisterAddOnCategory(category)
+end
+
+--- Builds the canvas panel. Other classes only get the preference, as the rest is for casting.
 function Options.Init()
     local panel = CreateFrame("Frame")
 
@@ -38,15 +78,18 @@ function Options.Init()
     header:SetPoint("TOPLEFT", 16, -16)
     header:SetText("BestowBlessing")
 
+    if not ns.isPaladin then
+        AddPreference(panel, header, 0, -16)
+        Register(panel)
+        return
+    end
+
     local desc = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     desc:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -8)
     desc:SetWidth(560)
     desc:SetJustifyH("LEFT")
-    desc:SetText("One button that casts the best of Blessing of Might, Wisdom or Kings on your friendly target. "
-        .. "Hold your Self Cast key to bless yourself, or your Focus Cast key to bless your focus "
-        .. "(set both under Settings > Gameplay > Combat). "
-        .. "It is greyed out when there is no valid unit and red when out of range. "
-        .. "The choice updates out of combat; in combat the button casts the last choice.")
+    desc:SetText("One button intelligent Blessing based on configurable settings and class defaults. "
+        .. "Bestow Blessing respects Self Cast and Focus Cast keys (if configured).")
 
     local add = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     add:SetSize(180, 26)
@@ -63,18 +106,23 @@ function Options.Init()
 
     local announce = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
     announce:SetPoint("TOPLEFT", s3, "BOTTOMLEFT", -4, -16)
-    announce.text:SetText("Print the reason in chat after each cast")
-    announce:SetChecked(ns.db.announce)
-    announce:HookScript("OnClick", function(self) ns.db.announce = self:GetChecked() end)
+    announce.text:SetText("Show addon logic in chat")
+    announce:SetChecked(false) -- not saved: off again after every login or reload
+    announce:HookScript("OnClick", function(self) ns.showLogic = self:GetChecked() end)
 
-    category = Settings.RegisterCanvasLayoutCategory(panel, "BestowBlessing")
-    Settings.RegisterAddOnCategory(category)
+    local divider = panel:CreateTexture(nil, "ARTWORK")
+    divider:SetAtlas("Options_HorizontalDivider")
+    divider:SetSize(600, 2)
+    divider:SetPoint("TOPLEFT", announce, "BOTTOMLEFT", 4, -14)
+    AddPreference(panel, divider, 0, -16)
+
+    Register(panel)
 end
 
 SLASH_BESTOWBLESSING1 = "/hbb"
 SlashCmdList.BESTOWBLESSING = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
-    if not ns.isPaladin then
+    if not ns.isPaladin and msg ~= "" then
         print(ns.TAG .. ns.NOT_PALADIN)
     elseif msg == "why" then
         ns.Button.PrintWhy()

@@ -4,11 +4,13 @@
 ## IconTexture: Interface\Icons\INV_Misc_Ticket_Tarot_Blessing
 ## Version: 0.1.0
 ## SavedVariables: BestowBlessingDB
+## SavedVariablesPerCharacter: BestowBlessingCharDB
 
 Decide.lua
 Spells.lua
 Auras.lua
 Profile.lua
+Prefs.lua
 Hotbar.lua
 Button.lua
 Options.lua

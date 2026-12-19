@@ -4,7 +4,7 @@ local addonName, ns = ...
 
 local frame = CreateFrame("Frame")
 
--- Shown when a non-Paladin uses the macro, keybinding or /hbb.
+-- Shown when a non-Paladin uses the macro, keybinding or a Paladin-only /hbb command.
 ns.NOT_PALADIN = "Bestow Blessing only works for Paladin characters."
 
 -- Label for the optional key in Settings > Keybindings > AddOns (binding defined in Bindings.xml).
@@ -17,7 +17,7 @@ local function InitDB()
     for k, v in pairs(ns.Decide.DEFAULTS) do
         if db[k] == nil then db[k] = v end
     end
-    if db.announce == nil then db.announce = false end
+    db.announce = nil -- saved by earlier builds; now ns.showLogic, which is never saved
     -- Version 2: earlier builds also learned other Paladins' values as mine, so start the table over.
     if db.myPointsVersion ~= 2 then
         db.myPoints, db.myPointsVersion = {}, 2
@@ -35,6 +35,10 @@ end
 function handlers.PLAYER_LOGIN()
     InitDB()
     ns.isPaladin = UnitClassBase("player") == "PALADIN"
+    -- Every class can set a preferred Blessing and answer Paladins who ask for it.
+    ns.Prefs.Init()
+    frame:RegisterEvent("CHAT_MSG_ADDON")
+    ns.Options.Init()
     if not ns.isPaladin then
         -- The button never gets a spell (it stays "none"), so the macro and keybinding cast
         -- nothing and print ns.NOT_PALADIN. Only keep the macro's icon grey.
@@ -44,7 +48,6 @@ function handlers.PLAYER_LOGIN()
         return
     end
     ns.Spells.Init()
-    ns.Options.Init()
     ns.Hotbar.HookButtons()
     ns.Hotbar.UpdateMacroText()
     -- The button keeps a choice for your target, yourself (Self Cast key) and your focus
@@ -89,6 +92,10 @@ handlers.UNIT_FACTION = Refresh
 handlers.UNIT_FLAGS = Refresh -- also fires when the target dies
 handlers.SPELLS_CHANGED = Refresh
 handlers.PLAYER_LEVEL_UP = Refresh
+
+function handlers.CHAT_MSG_ADDON(prefix, text, _, sender)
+    ns.Prefs.OnMessage(prefix, text, sender)
+end
 
 function handlers.INSPECT_READY(guid)
     ns.Profile.OnInspectReady(guid)

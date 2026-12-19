@@ -349,6 +349,98 @@ do
     rank("cap below rank 1", "WISDOM", 20, 0, nil)
 end
 
+-- Player preference.
+check("preference beats tank and level rules", { myLevel = 60, targetLevel = 60, targetClass = "WARRIOR", tank = "Protection",
+    preferred = "MIGHT" }, "MIGHT")
+check("preference beats the class rule", { myLevel = 60, targetLevel = 60, targetClass = "HUNTER", preferred = "MIGHT" }, "MIGHT")
+check("preference blocked by another's -> normal rules", { myLevel = 60, targetLevel = 60, targetClass = "MAGE", preferred = "KINGS",
+    auras = { KINGS = OTHER_LONG } }, "WISDOM")
+check("another's preferred one is running out -> refresh it", { myLevel = 60, targetLevel = 60, targetClass = "MAGE",
+    preferred = "KINGS", auras = { KINGS = OTHER_SHORT } }, "KINGS")
+check("unknown preference value is ignored", { myLevel = 60, targetLevel = 60, targetClass = "MAGE", preferred = "SALVATION" }, "KINGS")
+checkText("text: preference replaces my other Blessing", { myLevel = 60, targetLevel = 60, targetClass = "MAGE", targetName = "Bob",
+    ranks = RANKS, preferred = "KINGS", auras = { WISDOM = MINE_LONG } },
+    "Kings on Bob: Player Preference. Replacing your Blessing of Wisdom.")
+checkText("text: preference refreshed", { myLevel = 60, targetLevel = 60, targetClass = "MAGE", targetName = "Bob",
+    ranks = RANKS, preferred = "KINGS", auras = { KINGS = MINE_LONG } },
+    "Kings on Bob: Player Preference. Refreshing your own Blessing (55 minutes remaining).")
+checkText("text: preference not known yet", { myLevel = 15, targetLevel = 15, targetClass = "MAGE", targetName = "Bob",
+    ranks = RANKS, known = { MIGHT = true, WISDOM = true }, preferred = "KINGS" },
+    "Wisdom (Rank 1) on Bob: Level Bracket (1-20) prefers Might/Wisdom. Class Default (Wisdom). "
+        .. "Player Preference (Kings) was skipped as you don't know it yet.")
+
+-- Preferences between two clients (Prefs.lua): a Paladin "Pal" and a Mage "Bob".
+do
+    local now, result, sent, refreshes, current = 0, 0, {}, 0, nil
+    local lockdown, grouped = false, false
+    Enum = { SendAddonMessageResult = { Success = 0 } }
+    LE_PARTY_CATEGORY_INSTANCE = 2
+    GetTime = function() return now end
+    GetNormalizedRealmName = function() return "Realm" end
+    IsInRaid = function() return false end
+    IsInGroup = function(category) return grouped and category == nil end
+    UnitIsUnit = function(u) return u == "player" end
+    UnitIsPlayer = function(u) return u ~= "npc" end
+    UnitName = function() return "Bob", nil end
+    C_ChatInfo = {
+        RegisterAddonMessagePrefix = function() end,
+        InChatMessagingLockdown = function() return lockdown end,
+        SendAddonMessage = function(prefix, text, channel, target)
+            sent[#sent + 1] = { prefix = prefix, text = text, channel = channel, target = target }
+            return result
+        end,
+    }
+    local function client(isPaladin)
+        local c = { isPaladin = isPaladin, Decide = D, Button = { RequestRefresh = function() refreshes = refreshes + 1 end } }
+        assert(loadfile("Prefs.lua"))("BestowBlessing", c)
+        c.saved = {}
+        c.run = function(fn, ...) BestowBlessingCharDB = c.saved; return c.Prefs[fn](...) end
+        c.run("Init")
+        return c
+    end
+    local function is(name, got, want)
+        if got == want then passes = passes + 1 else
+            fails = fails + 1
+            print(string.format("FAIL prefs %s: want %s, got %s", name, tostring(want), tostring(got)))
+        end
+    end
+    local pal, bob = client(true), client(false)
+    bob.run("SetMine", "KINGS")
+    is("nothing is announced outside a group", #sent, 0)
+    is("unknown before asking", pal.run("Get", "target"), nil)
+    is("question", sent[1].text .. " " .. sent[1].channel .. " " .. sent[1].target, "Q WHISPER Bob-Realm")
+    bob.run("OnMessage", sent[1].prefix, sent[1].text, "Pal-Realm")
+    is("answer", sent[2].text .. " " .. sent[2].channel .. " " .. sent[2].target, "P:KINGS WHISPER Pal-Realm")
+    pal.run("OnMessage", sent[2].prefix, sent[2].text, "Bob-Realm")
+    is("answer re-decides", refreshes, 1)
+    is("preference known", pal.run("Get", "target"), "KINGS")
+    is("not asked again right away", #sent, 2)
+    pal.run("OnMessage", sent[2].prefix, "P:KINGS", "Bob-Realm")
+    is("same answer does not re-decide", refreshes, 1)
+    pal.run("OnMessage", sent[2].prefix, "P:JUNK", "Bob-Realm")
+    pal.run("OnMessage", "Other", "P:MIGHT", "Bob-Realm")
+    is("bad messages are ignored", pal.run("Get", "target"), "KINGS")
+    grouped = true
+    bob.run("SetMine", nil)
+    is("change is announced to the group", sent[3].text .. " " .. sent[3].channel, "P:NONE PARTY")
+    pal.run("OnMessage", sent[3].prefix, sent[3].text, "Bob")
+    is("preference cleared", pal.run("Get", "target"), nil)
+    now, result = 61, 3
+    pal.run("Get", "target")
+    is("asked again after a minute", #sent, 4)
+    now, result = 67, 0
+    pal.run("Get", "target")
+    is("throttled question is retried", #sent, 5)
+    now, lockdown = 200, true
+    pal.run("Get", "target")
+    is("nothing is sent during a messaging lockdown", #sent, 5)
+    lockdown = false
+    is("NPCs are not asked", pal.run("Get", "npc"), nil)
+    is("NPC question not sent", #sent, 5)
+    pal.run("SetMine", "WISDOM")
+    is("my own preference applies to me", pal.run("Get", "player"), "WISDOM")
+end
+
 -- Ownership (Auras.lua): the source unit when readable, else the game's "cast by me" filter.
 do
     local source, filteredOut, served
@@ -404,10 +496,11 @@ do
     local knownIds = { [19740] = true, [19834] = true, [19835] = true, [20217] = true }
     C_SpellBook = { IsSpellKnown = function(id) return knownIds[id] or false end }
 
-    local bns = { isPaladin = true, db = { threshold = 900, upGap = 10, downGap = 10, announce = false },
+    local bns = { isPaladin = true, db = { threshold = 900, upGap = 10, downGap = 10 },
         Hotbar = { WatchRange = function() end, RangeTo = function() return inRange end },
         Auras = { Snapshot = function() return {}, false end },
-        Profile = { Get = function() return nil, "class" end } }
+        Profile = { Get = function() return nil, "class" end },
+        Prefs = { Get = function() return nil end } }
     for _, file in ipairs({ "Decide.lua", "Spells.lua", "Button.lua" }) do
         assert(loadfile(file))("BestowBlessing", bns)
     end
@@ -445,7 +538,7 @@ do
     expect("late error is ignored", attrs.spell, 19834)
 
     -- Out of range: nothing is cast or printed, and the button works again afterwards.
-    bns.db.announce, inRange, attrs.type = true, false, "spell"
+    bns.showLogic, inRange, attrs.type = true, false, "spell"
     local lines = #printed
     scripts.PreClick()
     expect("out of range blocks the cast", attrs.type, "none")

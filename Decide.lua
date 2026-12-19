@@ -132,7 +132,7 @@ function Decide.Primary(s)
     return primary, (not rule and s.lean and s.leanSource) or "Class Default"
 end
 
---- Picks the best Blessing for a snapshot.
+--- Picks the best Blessing by the normal rules, ignoring any player preference.
 -- @param s table: myLevel, targetLevel, targetClass, lean ("MIGHT"/"WISDOM"/nil), leanSource,
 --   known = {MIGHT=bool, WISDOM=bool, KINGS=bool}, auras = {KEY = {present, remaining, mine, greater, stronger}},
 --   settings = {threshold, upGap, downGap} (optional, falls back to DEFAULTS).
@@ -140,7 +140,7 @@ end
 --   tooLow = {KEY=true} for Blessings I know but no rank of which the target's level accepts,
 --   targetName and ranks = {KEY=number} for the reason text.
 -- @return string|nil key, string reason
-function Decide.Choose(s)
+local function ChooseByRules(s)
     local settings = s.settings or Decide.DEFAULTS
     local threshold = settings.threshold or Decide.DEFAULTS.threshold
     local known = s.known or {}
@@ -263,6 +263,46 @@ function Decide.Choose(s)
                 Heading(key), why, Decide.LABEL[key])
         end
     end
+end
+
+--- Picks the best Blessing for a snapshot: the target's own preference when it can be cast,
+-- else the normal rules. A preference is the player's own choice, so it beats the class, tank and
+-- level rules and replaces another Blessing of mine.
+-- @param s table see ChooseByRules, plus preferred = KEY (optional)
+-- @return string|nil key, string reason
+function Decide.Choose(s)
+    local want = s.preferred
+    if not want or not Decide.LABEL[want] then return ChooseByRules(s) end
+
+    local auras = s.auras or {}
+    local aura = auras[want]
+    local threshold = (s.settings or Decide.DEFAULTS).threshold or Decide.DEFAULTS.threshold
+    local skip
+    if not (s.known and s.known[want]) then
+        skip = s.tooLow and s.tooLow[want] and "the target is too low level for it" or "you don't know it yet"
+    elseif IsBlocked(aura, threshold) then
+        skip = aura.stronger and "a stronger one existed"
+            or string.format("it existed with more than %d minutes remaining", threshold / 60)
+    end
+    if skip then
+        local key, reason = ChooseByRules(s)
+        return key, string.format("%s Player Preference (%s) was skipped as %s.", reason, Decide.LABEL[want], skip)
+    end
+
+    local reason = string.format("%s on %s: Player Preference.", Decide.Title(want, s.ranks and s.ranks[want]),
+        s.targetName and Decide.PlayerText(s.targetName) or "target")
+    for _, key in ipairs({ MIGHT, WISDOM, KINGS }) do
+        local a = auras[key]
+        if a and a.present and a.mine then
+            if key == want and not a.greater then
+                reason = string.format("%s Refreshing your own Blessing (%s).", reason, MinutesText(a.remaining))
+            else
+                reason = string.format("%s %s your %s.", reason, key == want and "Renewing" or "Replacing",
+                    (a.greater and GREATER_LABEL or FULL_LABEL)[key])
+            end
+        end
+    end
+    return want, reason
 end
 
 return Decide
