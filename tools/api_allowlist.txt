@@ -1,0 +1,4 @@
+# Names tools/validate_api.py should not report, one per line, each with a reason.
+hooksecurefunc           # engine function; Blizzard's own code calls it
+ERR_SPELL_OUT_OF_RANGE   # localized text, not in Blizzard's exported code; Button.lua has a fallback
+SPELL_FAILED_LOWLEVEL    # localized text, not in Blizzard's exported code; Button.lua has a fallback
