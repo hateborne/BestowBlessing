@@ -556,6 +556,54 @@ do
     expect("unknown range still casts", attrs.type, "spell")
     scripts.PostClick()
     expect("a normal press prints the reason", #printed > lines, true)
+
+    -- Combat lock: a friendly unit targeted in combat gets the spell the button had ready.
+    bns.showLogic, inRange, combat = false, true, false
+    knownIds[19742] = true -- Wisdom rank 1
+    local friendly, who = false, { guid = "guid-amy", name = "Amy", class = "MAGE", level = 15 }
+    UnitCanAssist = function() return friendly end
+    UnitGUID = function(u) return u == "player" and "guid-me" or who.guid end
+    UnitName = function(u) return u == "player" and "Me" or who.name end
+    UnitClassBase = function(u) return u == "player" and "PALADIN" or who.class end
+    UnitLevel = function(u) return u == "player" and 27 or who.level end
+    bns.Button.Refresh()
+    expect("no friendly target: Kings is kept ready", attrs["spell-target"], 20217)
+    combat, friendly = true, true
+    attrs.spell = attrs["spell-target"] -- what the secure snippet does when the state turns to "target"
+    lines = #printed
+    scripts.PreClick()
+    scripts.PostClick()
+    expect("combat lock explains the swap", printed[#printed], "|cff88ccff[BestowBlessing]|r Combat lock prevented "
+        .. "applying |cffffd100Blessing of Wisdom|r to |cff00ff00Amy|r, casting |cffffd100Blessing of Kings|r instead.")
+    expect("combat lock prints one line", #printed, lines + 1)
+    expect("combat lock leaves the spell alone", attrs["spell-target"], 20217)
+    for _, line in ipairs(printed) do
+        if line:find("No valid unit", 1, true) and lines > 0 then lines = -1 end
+    end
+    expect("the stale reason is never printed", lines >= 0, true)
+    lines = #printed
+    inRange = false
+    scripts.PreClick()
+    scripts.PostClick()
+    expect("out of range in combat prints nothing", #printed, lines)
+    inRange, who.level = true, 40 -- 13 levels above me: Kings is the choice anyway
+    scripts.PreClick()
+    scripts.PostClick()
+    expect("no message when the choice is Kings", #printed, lines)
+    bns.showLogic = true
+    scripts.PreClick()
+    scripts.PostClick()
+    expect("Show addon logic prints the fresh reason", printed[#printed]:find("Level Difference (13 above)", 1, true) ~= nil, true)
+    bns.showLogic = false
+
+    -- Out of combat, a press before the queued refresh decides for the new unit first.
+    combat, who.level = false, 15
+    bns.Button.decisions.target = { reason = "No valid unit.", invalid = true, castKey = "KINGS", castId = 20217 }
+    lines = #printed
+    scripts.PreClick()
+    scripts.PostClick()
+    expect("out of combat the press decides first", attrs.spell, 19742)
+    expect("out of combat no combat note", #printed, lines)
     print = realPrint
 end
 

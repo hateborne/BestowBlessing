@@ -26,6 +26,7 @@ end
 Decide.LABEL = { MIGHT = Gold("Might"), WISDOM = Gold("Wisdom"), KINGS = Gold("Kings") }
 -- The same for "Blessing of ..." and "Greater Blessing of ...".
 local FULL_LABEL = { MIGHT = Gold("Blessing of Might"), WISDOM = Gold("Blessing of Wisdom"), KINGS = Gold("Blessing of Kings") }
+Decide.FULL_LABEL = FULL_LABEL
 local GREATER_LABEL = { MIGHT = Gold("Greater Blessing of Might"), WISDOM = Gold("Greater Blessing of Wisdom"),
     KINGS = Gold("Greater Blessing of Kings") }
 
