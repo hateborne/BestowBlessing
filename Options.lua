@@ -1,6 +1,6 @@
 -- Options.lua - the Settings > AddOns panel and the /hbb slash command.
 
-local addonName, ns = ...
+local _, ns = ...
 
 local Options = {}
 ns.Options = Options
