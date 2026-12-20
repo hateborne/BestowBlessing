@@ -1,6 +1,6 @@
 -- Core.lua - SavedVariables and events. Loaded last.
 
-local addonName, ns = ...
+local _, ns = ...
 
 local frame = CreateFrame("Frame")
 

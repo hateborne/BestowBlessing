@@ -371,7 +371,7 @@ checkText("text: preference not known yet", { myLevel = 15, targetLevel = 15, ta
 
 -- Preferences between two clients (Prefs.lua): a Paladin "Pal" and a Mage "Bob".
 do
-    local now, result, sent, refreshes, current = 0, 0, {}, 0, nil
+    local now, result, sent, refreshes = 0, 0, {}, 0
     local lockdown, grouped = false, false
     Enum = { SendAddonMessageResult = { Success = 0 } }
     LE_PARTY_CATEGORY_INSTANCE = 2
@@ -443,7 +443,7 @@ end
 
 -- Ownership (Auras.lua): the source unit when readable, else the game's "cast by me" filter.
 do
-    local source, filteredOut, served
+    local source, filteredOut
     UnitIsUnit = function(_, u) return u == "player" end
     UnitName = function() return "Bob" end
     GetTime = function() return 0 end

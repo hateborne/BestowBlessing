@@ -11,7 +11,7 @@ end
 
 --- Whether another Paladin's buff is stronger than the rank I would cast.
 -- Compares effect values (aura points) when both are known, else rank order.
-local function IsStronger(other, key, myId, myRank)
+local function IsStronger(other, myId, myRank)
     if not myId then return true end
     local myPoints = ns.db and ns.db.myPoints and ns.db.myPoints[myId]
     if other.points and myPoints then
@@ -81,7 +81,7 @@ function Auras.Snapshot(unit, myBest)
         elseif others[key] then
             local o = others[key]
             result[key] = { present = true, remaining = o.remaining, mine = false,
-                stronger = IsStronger(o, key, best.id, best.rank) }
+                stronger = IsStronger(o, best.id, best.rank) }
         end
     end
     return result, false

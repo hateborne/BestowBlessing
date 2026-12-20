@@ -6,3 +6,4 @@ manual-changelog:
 
 ignore:
   - tests
+  - tools
