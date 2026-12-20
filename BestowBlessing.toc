@@ -2,7 +2,8 @@
 ## Title: BestowBlessing
 ## Notes: One button that casts the best Blessing (Might, Wisdom or Kings) on your target.
 ## IconTexture: Interface\Icons\INV_Misc_Ticket_Tarot_Blessing
-## Version: 0.1.0
+## Version: @project-version@
+## X-Curse-Project-ID: 1888103
 ## SavedVariables: BestowBlessingDB
 ## SavedVariablesPerCharacter: BestowBlessingCharDB
 
