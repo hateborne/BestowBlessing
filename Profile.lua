@@ -58,8 +58,9 @@ local function TreePoints(isInspect)
     if isInspect then
         configID = Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID
     else
-        configID = C_ClassTalents.GetActiveConfigID()
-            or C_SpecializationInfo.GetCombatConfigIDForSpecGroup(C_SpecializationInfo.GetActiveSpecGroup())
+        -- By active setup first, as Forever's talent window does, so a swap is read correctly.
+        configID = C_SpecializationInfo.GetCombatConfigIDForSpecGroup(C_SpecializationInfo.GetActiveSpecGroup())
+            or C_ClassTalents.GetActiveConfigID()
     end
     local config = configID and C_Traits.GetConfigInfo(configID)
     local treeID = config and config.treeIDs and config.treeIDs[1]

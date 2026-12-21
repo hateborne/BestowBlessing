@@ -41,6 +41,14 @@ local function CastByMe(unit, a)
     return same and true or false
 end
 
+--- One buff on a unit. While buffs are secret (in combat, for example) the game raises an error on
+-- the read instead of returning hidden values, so ask first and guard the read as well.
+-- @return bool allowed, table|nil aura data (nil past the last buff)
+local function ReadBuff(unit, index)
+    if C_Secrets.ShouldAurasBeSecret() then return false end
+    return pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, "HELPFUL")
+end
+
 --- Snapshot of the three Blessings on a unit.
 -- @param unit string unit token
 -- @param myBest table key -> {id, rank} of what I would cast
@@ -49,7 +57,8 @@ function Auras.Snapshot(unit, myBest)
     local mine, others = {}, {}
     local now = GetTime()
     for i = 1, 40 do
-        local a = C_UnitAuras.GetAuraDataByIndex(unit, i, "HELPFUL")
+        local allowed, a = ReadBuff(unit, i)
+        if not allowed then return {}, true end
         if not a then break end
         if IsSecret(a.spellId) or IsSecret(a.expirationTime) then
             return {}, true

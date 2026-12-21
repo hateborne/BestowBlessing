@@ -26,6 +26,7 @@ end
 Decide.LABEL = { MIGHT = Gold("Might"), WISDOM = Gold("Wisdom"), KINGS = Gold("Kings") }
 -- The same for "Blessing of ..." and "Greater Blessing of ...".
 local FULL_LABEL = { MIGHT = Gold("Blessing of Might"), WISDOM = Gold("Blessing of Wisdom"), KINGS = Gold("Blessing of Kings") }
+Decide.FULL_LABEL = FULL_LABEL
 local GREATER_LABEL = { MIGHT = Gold("Greater Blessing of Might"), WISDOM = Gold("Greater Blessing of Wisdom"),
     KINGS = Gold("Greater Blessing of Kings") }
 
@@ -50,6 +51,7 @@ Decide.DEFAULTS = {
     threshold = 15 * 60, -- seconds; another Paladin's buff with more left than this blocks it
     upGap = 10,          -- target this many levels above me -> prefer Kings
     downGap = 10,        -- target this many levels below me (any level) -> prefer Might/Wisdom
+    disableInCombat = false, -- the button casts nothing in combat (used by Button.lua)
 }
 
 local function Other(key)
@@ -137,6 +139,7 @@ end
 --   known = {MIGHT=bool, WISDOM=bool, KINGS=bool}, auras = {KEY = {present, remaining, mine, greater, stronger}},
 --   settings = {threshold, upGap, downGap} (optional, falls back to DEFAULTS).
 --   tank = spec name when the target is a tank (optional),
+--   reconsider = true to choose anew even when the target has my Blessing (optional),
 --   tooLow = {KEY=true} for Blessings I know but no rank of which the target's level accepts,
 --   targetName and ranks = {KEY=number} for the reason text.
 -- @return string|nil key, string reason
@@ -176,14 +179,15 @@ local function ChooseByRules(s)
     -- replaced mine, it is no longer mine, so the normal choice below runs instead.
     -- My own Greater Blessing was cast for a whole class, not picked for this target, so it does
     -- not stick: the normal choice runs and may replace it.
-    -- A tank's Might or Wisdom doesn't stick either while Kings can be cast.
+    -- A tank's Might or Wisdom doesn't stick either while Kings can be cast, and nothing sticks when
+    -- the target's talents changed since (s.reconsider).
     local myGreater, myOther
     local tankKings = s.tank and allowed[KINGS] and not IsBlocked(auras[KINGS], threshold)
     for _, key in ipairs({ MIGHT, WISDOM, KINGS }) do
         local a = auras[key]
         if a and a.present and a.mine and a.greater then
             myGreater = key
-        elseif tankKings and key ~= KINGS and a and a.present and a.mine then
+        elseif a and a.present and a.mine and (s.reconsider or (tankKings and key ~= KINGS)) then
             myOther = key
         elseif allowed[key] and a and a.present and a.mine then
             return key, string.format("%sRefreshing your own Blessing (%s).", Heading(key), MinutesText(a.remaining))
@@ -223,7 +227,8 @@ local function ChooseByRules(s)
                     reason = reason .. FallbackText(key, skipped, threshold)
                 end
                 if myOther then
-                    reason = string.format("%s Replacing your %s.", reason, FULL_LABEL[myOther])
+                    reason = string.format("%s %s your %s.", reason, myOther == key and "Refreshing" or "Replacing",
+                        FULL_LABEL[myOther])
                 end
                 if myGreater then
                     reason = string.format("%s %s your %s.", reason,
