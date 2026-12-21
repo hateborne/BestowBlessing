@@ -64,6 +64,8 @@ function handlers.PLAYER_LOGIN()
     frame:RegisterEvent("PLAYER_TALENT_UPDATE")
     frame:RegisterEvent("CHARACTER_POINTS_CHANGED")
     frame:RegisterEvent("TRAIT_CONFIG_UPDATED") -- talents applied
+    frame:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED") -- swapped to the other talent setup
+    frame:RegisterEvent("ACTIVE_COMBAT_CONFIG_CHANGED")
     -- Self Cast / Focus Cast keys changed in Settings.
     frame:RegisterEvent("UPDATE_BINDINGS")
     frame:RegisterEvent("INSPECT_READY")
@@ -85,6 +87,8 @@ handlers.PLAYER_EQUIPMENT_CHANGED = Refresh
 handlers.PLAYER_TALENT_UPDATE = Refresh
 handlers.CHARACTER_POINTS_CHANGED = Refresh
 handlers.TRAIT_CONFIG_UPDATED = Refresh
+handlers.ACTIVE_TALENT_GROUP_CHANGED = Refresh
+handlers.ACTIVE_COMBAT_CONFIG_CHANGED = Refresh
 handlers.UPDATE_BINDINGS = Refresh -- also rebuilds the Self/Focus Cast rules
 handlers.UNIT_LEVEL = Refresh
 handlers.UNIT_DISPLAYPOWER = Refresh

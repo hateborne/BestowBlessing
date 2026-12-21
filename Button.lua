@@ -61,6 +61,11 @@ end
 --- The state driver's rules, built from the current Self Cast / Focus Cast keys.
 local function BuildDriver()
     local rules = {}
+    if ns.db.disableInCombat then
+        -- First, so it beats every other rule. Self Cast is off too: secure code can't tell when my
+        -- target is me, so allowing only the key would look like a bug.
+        rules[1] = "[combat] none"
+    end
     local selfMod = ModCondition(GetModifiedClick("SELFCAST"))
     local focusMod = ModCondition(GetModifiedClick("FOCUSCAST"))
     if selfMod then
@@ -141,6 +146,25 @@ local function IsStale(d, unit)
     return guid ~= d.guid
 end
 
+-- My spec as of the last decision ("MIGHT", "WISDOM/Protection"...), to notice a talent change.
+local mySpec = nil
+-- True from a change of spec until my next cast on myself: my current Blessing was picked for the
+-- old talents, so it must not simply be refreshed.
+local reconsiderSelf = false
+
+--- Whether my own Blessing on this unit should be chosen anew, because the unit is me and my
+-- talents now point elsewhere.
+-- @param guid string|nil the unit's GUID
+local function ShouldReconsider(guid, lean, leanSource, tank)
+    if not guid or guid ~= UnitGUID("player") then return false end
+    if leanSource == "Talents" then -- no points spent (mid-respec) says nothing yet
+        local spec = lean .. (tank and "/" .. tank or "")
+        if mySpec and spec ~= mySpec then reconsiderSelf = true end
+        mySpec = spec
+    end
+    return reconsiderSelf
+end
+
 -- Forward declaration; defined below with the other decision code.
 local DecideFor
 
@@ -148,8 +172,8 @@ local DecideFor
 -- this only explains what the press does.
 -- @return table { note, reason }: note when the cast differs from the choice, reason for "Show addon logic"
 local function ExplainCombatPress(d, unit)
-    local fresh = DecideFor(unit)
-    if not fresh then return {} end -- buff data hidden in combat: no choice to report
+    local fresh = DecideFor(unit, --[[ignoreHiddenBuffs=]] true)
+    if not fresh then return {} end -- even the class or level is hidden: no choice to report
     local out = { reason = fresh.reason }
     local castKey = d and d.castId and d.castKey
     if fresh.key and fresh.key ~= castKey then
@@ -203,6 +227,10 @@ end)
 --- Handles UNIT_SPELLCAST_SUCCEEDED: our Blessing went through, so a later error isn't about it.
 function Button.OnCastSucceeded(spellId)
     if lastPress and not IsSecret(spellId) and spellId == lastPress.spellId then
+        if lastPress.guid and lastPress.guid == UnitGUID("player") and reconsiderSelf then
+            reconsiderSelf = false
+            Button.RequestRefresh()
+        end
         lastPress = nil
     end
 end
@@ -270,8 +298,9 @@ end
 
 --- Decides the Blessing for one unit. Out of combat it sets the button's spell; in combat it only
 -- explains a press, since the spell can't change then.
+-- @param ignoreHiddenBuffs bool decide as if the unit had no Blessings when its buffs can't be read
 -- @return table decision { key, reason, spellId, rank, guid, name, level }, or nil when the data is hidden right now
-function DecideFor(unit)
+function DecideFor(unit, ignoreHiddenBuffs)
     if not UnitIsValid(unit) then
         return { reason = "No valid unit.", invalid = true }
     end
@@ -303,7 +332,7 @@ function DecideFor(unit)
     end
 
     local auras, secret = ns.Auras.Snapshot(unit, best)
-    if secret then
+    if secret and not ignoreHiddenBuffs then
         return nil
     end
 
@@ -316,6 +345,7 @@ function DecideFor(unit)
         leanSource = leanSource,
         tank = tank,
         preferred = ns.Prefs.Get(unit),
+        reconsider = ShouldReconsider(guid, lean, leanSource, tank),
         known = known,
         tooLow = tooLow,
         ranks = ranks,
@@ -323,6 +353,7 @@ function DecideFor(unit)
         auras = auras,
         settings = ns.db,
     })
+    if secret then reason = reason .. " Existing buffs are hidden right now and were not checked." end
     return { key = key, reason = reason, spellId = key and best[key].id, rank = key and best[key].rank,
         guid = guid, name = name, level = targetLevel }
 end
@@ -352,6 +383,15 @@ function Button.Refresh()
     -- Target first, so its talent inspect is asked for before the focus's.
     for _, state in ipairs({ "target", "focus", "self" }) do
         local d = DecideFor(STATE_UNIT[state])
+        if state == "self" then
+            -- Always keep a choice for myself, so Self Cast works in any fight.
+            local last = Button.decisions.self
+            if last and last.key and d and d.invalid then
+                d = nil -- dead right now: keep the last choice for after a resurrection
+            elseif not d and not (last and last.key) then
+                d = DecideFor("player", --[[ignoreHiddenBuffs=]] true)
+            end
+        end
         if d then -- nil: data hidden right now; keep the last choice
             if d.invalid then
                 -- Nothing to decide for, but a friendly unit picked in combat still needs a spell:

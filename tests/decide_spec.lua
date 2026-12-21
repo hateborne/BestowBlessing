@@ -447,6 +447,7 @@ do
     UnitIsUnit = function(_, u) return u == "player" end
     UnitName = function() return "Bob" end
     GetTime = function() return 0 end
+    C_Secrets = { ShouldAurasBeSecret = function() return false end }
     C_UnitAuras = {
         GetAuraDataByIndex = function(_, i)
             return i == 1 and { spellId = 20217, name = "Blessing of Kings", expirationTime = 3000, auraInstanceID = 5, sourceUnit = source } or nil
@@ -464,6 +465,26 @@ do
     owner("another's Kings by source", "party1", false, false)
     owner("my Kings, source unknown", nil, false, true)
     owner("another's Kings, source unknown", nil, true, false)
+
+    -- Buffs can't be read in combat: the game raises an error, which must not escape.
+    local reads = 0
+    C_UnitAuras.GetAuraDataByIndex = function()
+        reads = reads + 1
+        error("Auras cannot be accessed when secret")
+    end
+    local function hidden(name, wantReads)
+        reads = 0
+        local ok, auras, secret = pcall(ans.Auras.Snapshot, "target", {})
+        if ok and secret == true and next(auras) == nil and reads == wantReads then
+            passes = passes + 1
+        else
+            fails = fails + 1
+            print("FAIL " .. name)
+        end
+    end
+    hidden("a refused buff read is reported as hidden", 1)
+    C_Secrets.ShouldAurasBeSecret = function() return true end
+    hidden("secret buffs are not read at all", 0)
 end
 
 -- Game refusal (Button.lua with a stubbed secure button): a refused rank steps down on the next press.
@@ -498,7 +519,7 @@ do
 
     local bns = { isPaladin = true, db = { threshold = 900, upGap = 10, downGap = 10 },
         Hotbar = { WatchRange = function() end, RangeTo = function() return inRange end },
-        Auras = { Snapshot = function() return {}, false end },
+        Auras = { Snapshot = function() return {}, combat end }, -- buffs are hidden in combat
         Profile = { Get = function() return nil, "class" end },
         Prefs = { Get = function() return nil end } }
     for _, file in ipairs({ "Decide.lua", "Spells.lua", "Button.lua" }) do
@@ -521,6 +542,19 @@ do
     bns.Button.UpdateDriver()
     expect("Self Cast checks me, Focus Cast checks the focus", driver, "[mod:alt,@player,nodead] self; "
         .. "[mod:ctrl,@focus,exists,help,nodead] focus; [mod:ctrl,@focus,exists] none; [help,nodead] target; none")
+    bns.db.disableInCombat = true
+    bns.Button.UpdateDriver()
+    expect("in-combat Blessings off: combat beats every rule", driver, "[combat] none; [mod:alt,@player,nodead] self; "
+        .. "[mod:ctrl,@focus,exists,help,nodead] focus; [mod:ctrl,@focus,exists] none; [help,nodead] target; none")
+    attrs["state-cast"] = "none"
+    local before = #printed
+    scripts.PreClick()
+    scripts.PostClick()
+    expect("in-combat Blessings off: a press prints nothing", #printed, before)
+    attrs["state-cast"] = "target"
+    bns.db.disableInCombat = false
+    bns.Button.UpdateDriver()
+    expect("in-combat Blessings on again", driver:find("[combat]", 1, true), nil)
     scripts.PreClick()
     bns.Button.OnGameError("Out of range.")
     expect("other errors don't step down", attrs.spell, 19835)
@@ -593,6 +627,7 @@ do
     bns.showLogic = true
     scripts.PreClick()
     scripts.PostClick()
+    expect("Show addon logic says buffs were not checked", printed[#printed]:find("were not checked", 1, true) ~= nil, true)
     expect("Show addon logic prints the fresh reason", printed[#printed]:find("Level Difference (13 above)", 1, true) ~= nil, true)
     bns.showLogic = false
 
@@ -604,6 +639,54 @@ do
     scripts.PostClick()
     expect("out of combat the press decides first", attrs.spell, 19742)
     expect("out of combat no combat note", #printed, lines)
+
+    -- My own choice is always kept ready for the Self Cast key.
+    local dead, hiddenBuffs = false, true
+    UnitExists = function() return true end
+    UnitCanAssist = function() return true end
+    UnitIsDeadOrGhost = function(u) return u == "player" and dead end
+    bns.Auras.Snapshot = function() return {}, hiddenBuffs end
+    bns.Prefs.Get = function(u) return u == "player" and "WISDOM" or nil end
+    bns.Button.decisions.self, attrs["spell-self"] = nil, nil
+    bns.Button.Refresh()
+    expect("self: chosen even while buffs are hidden", attrs["spell-self"], 19742)
+    dead, hiddenBuffs = true, false
+    bns.Button.Refresh()
+    expect("self: choice is kept while dead", attrs["spell-self"], 19742)
+    dead, combat, attrs["state-cast"] = false, true, "self"
+    lines = #printed
+    scripts.PreClick()
+    scripts.PostClick()
+    expect("self: no combat lock message", #printed, lines)
+    expect("self: my choice is cast in combat", bns.Button.GetSpell(), 19742)
+
+    -- Talents changed: my own Blessing no longer sticks on me until I cast the new choice.
+    combat = false
+    bns.Prefs.Get = function() return nil end
+    UnitLevel = function() return 15 end
+    local lean, source, tank, own = "WISDOM", "Talents", nil, "WISDOM"
+    bns.Profile.Get = function() return lean, source, tank end
+    bns.Auras.Snapshot = function()
+        return { [own] = { present = true, remaining = 3000, mine = true, greater = false, stronger = false } }, false
+    end
+    bns.Button.Refresh()
+    expect("talents: own Wisdom sticks before a change", attrs["spell-self"], 19742)
+    lean, source = nil, "Class Default"
+    bns.Button.Refresh()
+    expect("talents: mid-respec changes nothing", attrs["spell-self"], 19742)
+    lean, source = "MIGHT", "Talents"
+    bns.Button.Refresh()
+    expect("talents: new spec replaces own Wisdom", attrs["spell-self"] ~= 19742 and bns.Button.decisions.self.key, "MIGHT")
+    expect("talents: the reason says so", bns.Button.decisions.self.reason:find("Replacing your", 1, true) ~= nil, true)
+    bns.Button.Refresh()
+    expect("talents: still replaced on later refreshes", bns.Button.decisions.self.key, "MIGHT")
+    scripts.PreClick()
+    own = "MIGHT"
+    bns.Button.OnCastSucceeded(bns.Button.decisions.self.spellId)
+    expect("talents: after the cast it sticks again", bns.Button.decisions.self.reason:find("Refreshing your own", 1, true) ~= nil, true)
+    tank = "Protection"
+    bns.Button.Refresh()
+    expect("talents: becoming a tank prefers Kings", bns.Button.decisions.self.key, "KINGS")
     print = realPrint
 end
 

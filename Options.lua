@@ -30,6 +30,28 @@ local function AddSlider(parent, anchor, key, label, minV, maxV, step, toText)
     return slider
 end
 
+--- Adds the "Disable in-combat Blessings" checkbox, saved in ns.db.disableInCombat.
+-- @return CheckButton
+local function AddCombatCheck(parent, anchor)
+    local check = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    check:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", -4, -16)
+    check.text:SetText("Disable in-combat Blessings")
+    check:SetHitRectInsets(0, -check.text:GetStringWidth() - 4, 0, 0) -- the label reacts too
+    check:SetChecked(ns.db.disableInCombat)
+    check:HookScript("OnClick", function(self)
+        ns.db.disableInCombat = self:GetChecked() and true or false
+        ns.Button.RequestRefresh() -- in combat, this waits until combat ends
+    end)
+    check:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Disables BestowBlessing from defaulting to Blessing of Kings in Combat due to WoW "
+            .. "'secure code' restrictions", nil, nil, nil, nil, true)
+        GameTooltip:Show()
+    end)
+    check:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return check
+end
+
 --- "icon Blessing of Kings", for the preference dropdown.
 local function BlessingText(key)
     local id = ns.Spells.RANKS[key][1].id
@@ -104,8 +126,9 @@ function Options.Init()
     local s2 = AddSlider(panel, s1, "upGap", "Prefer Kings when the target is above you by", 1, 30, 1, levels)
     local s3 = AddSlider(panel, s2, "downGap", "Prefer Might/Wisdom when target is below you by", 1, 30, 1, levels)
 
+    local combat = AddCombatCheck(panel, s3)
     local announce = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    announce:SetPoint("TOPLEFT", s3, "BOTTOMLEFT", -4, -16)
+    announce:SetPoint("LEFT", combat.text, "RIGHT", 24, 0)
     announce.text:SetText("Show addon logic in chat")
     announce:SetChecked(false) -- not saved: off again after every login or reload
     announce:HookScript("OnClick", function(self) ns.showLogic = self:GetChecked() end)
@@ -113,7 +136,7 @@ function Options.Init()
     local divider = panel:CreateTexture(nil, "ARTWORK")
     divider:SetAtlas("Options_HorizontalDivider")
     divider:SetSize(600, 2)
-    divider:SetPoint("TOPLEFT", announce, "BOTTOMLEFT", 4, -14)
+    divider:SetPoint("TOPLEFT", combat, "BOTTOMLEFT", 4, -14)
     AddPreference(panel, divider, 0, -16)
 
     Register(panel)
