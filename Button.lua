@@ -1,7 +1,8 @@
 -- Button.lua - the hidden secure button that casts the chosen Blessing.
 --
 -- Who it casts on is decided live by a secure state driver, in combat too:
---   "self"   - the Self Cast key is held (needs a Self Cast key set in Settings > Combat)
+--   "self"   - the Self Cast key is held (needs a Self Cast key set in Settings > Combat), or you
+--              have no target and the game's Auto Self Cast is on
 --   "focus"  - the Focus Cast key is held and you have a friendly, living focus
 --   "target" - your target is friendly and alive
 --   "none"   - nothing valid; the button casts nothing
@@ -58,7 +59,7 @@ local function ModCondition(key)
     return table.concat(parts, ",")
 end
 
---- The state driver's rules, built from the current Self Cast / Focus Cast keys.
+--- The state driver's rules, built from the current Self Cast / Focus Cast settings.
 local function BuildDriver()
     local rules = {}
     if ns.db.disableInCombat then
@@ -77,6 +78,12 @@ local function BuildDriver()
         rules[#rules + 1] = "[" .. focusMod .. ",@focus,exists] none" -- focus set but not a valid ally
     end
     rules[#rules + 1] = "[help,nodead] target"
+    if GetCVarBool("autoSelfCast") then
+        -- Only with no target at all: a hostile or dead target still casts nothing. The unit is
+        -- spelled out because a bare "[noexists]" never matches on Forever (tested in game).
+        rules[#rules + 1] = "[@player,dead] none"
+        rules[#rules + 1] = "[@target,noexists] self"
+    end
     rules[#rules + 1] = "none"
     return table.concat(rules, "; ")
 end
@@ -94,6 +101,16 @@ function Button.UpdateDriver()
     if rules ~= currentDriver then
         currentDriver = rules
         RegisterStateDriver(btn, "cast", rules)
+    end
+end
+
+--- Brings the state up to date before a press. The game applies a target change on the next frame,
+-- so a macro that targets and presses at once would still act on the old target. Out of combat only.
+local function SyncState()
+    if InCombatLockdown() or not currentDriver then return end
+    local state = SecureCmdOptionParse(currentDriver)
+    if state and state ~= btn:GetAttribute("state-cast") then
+        btn:SetAttribute("state-cast", state) -- runs the _onstate-cast snippet
     end
 end
 
@@ -188,6 +205,7 @@ end
 -- Before the cast, because the game can refuse it while the click is still being handled.
 btn:SetScript("PreClick", function()
     lastPress, outOfRange, combatPress = nil, false, nil
+    SyncState()
     local state = Button.GetState()
     local unit = STATE_UNIT[state]
     if not unit then return end

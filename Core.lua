@@ -68,6 +68,7 @@ function handlers.PLAYER_LOGIN()
     frame:RegisterEvent("ACTIVE_COMBAT_CONFIG_CHANGED")
     -- Self Cast / Focus Cast keys changed in Settings.
     frame:RegisterEvent("UPDATE_BINDINGS")
+    frame:RegisterEvent("CVAR_UPDATE") -- Auto Self Cast
     frame:RegisterEvent("INSPECT_READY")
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
     frame:RegisterEvent("SPELLS_CHANGED")
@@ -96,6 +97,10 @@ handlers.UNIT_FACTION = Refresh
 handlers.UNIT_FLAGS = Refresh -- also fires when the target dies
 handlers.SPELLS_CHANGED = Refresh
 handlers.PLAYER_LEVEL_UP = Refresh
+
+function handlers.CVAR_UPDATE(name)
+    if name == "autoSelfCast" then Refresh() end -- rebuilds the rules
+end
 
 function handlers.CHAT_MSG_ADDON(prefix, text, _, sender)
     ns.Prefs.OnMessage(prefix, text, sender)

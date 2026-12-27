@@ -500,10 +500,12 @@ do
         SetScript = function(_, k, fn) scripts[k] = fn end,
     }
     CreateFrame = function() return fake end
-    local driver, keys = nil, {}
+    local driver, keys, autoSelf = nil, {}, false
+    GetCVarBool = function(name) return name == "autoSelfCast" and autoSelf end
     RegisterStateDriver = function(_, _, rules) driver = rules end
     GetModifiedClick = function(action) return keys[action] or "NONE" end
     InCombatLockdown = function() return combat end
+    SecureCmdOptionParse = function() return attrs["state-cast"] end -- already up to date
     GetTime = function() return now end
     SPELL_FAILED_LOWLEVEL = "Target is too low level"
     UnitExists = function(u) return u == "target" end
@@ -538,6 +540,11 @@ do
     bns.Button.Refresh()
     expect("casts Might rank 3", attrs.spell, 19835)
     expect("no modifier keys set: target only", driver, "[help,nodead] target; none")
+    autoSelf = true
+    bns.Button.UpdateDriver()
+    expect("Auto Self Cast: no target means me", driver, "[help,nodead] target; "
+        .. "[@player,dead] none; [@target,noexists] self; none")
+    autoSelf = false
     keys = { SELFCAST = "ALT", FOCUSCAST = "CTRL" }
     bns.Button.UpdateDriver()
     expect("Self Cast checks me, Focus Cast checks the focus", driver, "[mod:alt,@player,nodead] self; "
@@ -687,6 +694,103 @@ do
     tank = "Protection"
     bns.Button.Refresh()
     expect("talents: becoming a tank prefers Kings", bns.Button.decisions.self.key, "KINGS")
+
+    -- The rules and the secure snippet run for real here, against stand-in units.
+    local units, held = {}, nil -- unit -> "ally", "enemy", "deadally" or nil; held modifier key
+    local function holds(cond, unit)
+        local kind = units[unit]
+        if cond == "combat" then return combat end
+        if cond == "exists" then return kind ~= nil end
+        if cond == "noexists" then return kind == nil end
+        if cond == "help" then return kind == "ally" or kind == "deadally" end
+        if cond == "dead" then return kind == "deadally" end
+        if cond == "nodead" then return kind ~= "deadally" end
+        if cond:find("^mod:") then return held == cond:sub(5) end
+        error("unknown condition " .. cond)
+    end
+    SecureCmdOptionParse = function(rules)
+        for rule in (rules .. ";"):gmatch("%s*(.-);") do
+            local conds, value = rule:match("^%[(.-)%]%s*(.*)$")
+            local unit, ok = "target", true
+            for cond in (conds or ""):gmatch("[^,]+") do
+                if cond:sub(1, 1) == "@" then unit = cond:sub(2) end
+            end
+            for cond in (conds or ""):gmatch("[^,]+") do
+                if cond:sub(1, 1) ~= "@" and not holds(cond, unit) then ok = false end
+            end
+            if ok then return value or rule end
+        end
+    end
+    local snippet = assert(loadstring("local self, newstate = ... " .. attrs["_onstate-cast"]))
+    fake.SetAttribute = function(self, k, v)
+        attrs[k] = v
+        if k == "state-cast" then snippet(self, v) end
+    end
+    UnitExists = function(u) return units[u] ~= nil end
+    UnitCanAssist = function(_, u) return units[u] == "ally" or units[u] == "deadally" end
+    UnitIsDeadOrGhost = function(u) return units[u] == "deadally" end
+    bns.Auras.Snapshot = function() return {}, false end
+
+    local function stateIs(name, want)
+        expect("Auto Self Cast: " .. name, (SecureCmdOptionParse(driver)), want)
+    end
+    autoSelf, keys, units = true, { SELFCAST = "ALT", FOCUSCAST = "CTRL" }, { player = "ally" }
+    bns.Button.UpdateDriver()
+    stateIs("no target is me", "self")
+    held = "ctrl"
+    stateIs("Focus Cast key without a focus is me", "self")
+    held, units.target = nil, "ally"
+    stateIs("a friendly target is the target", "target")
+    units.target = "enemy"
+    stateIs("a hostile target gets nothing", "none")
+    held = "alt"
+    stateIs("the Self Cast key still beats a hostile target", "self")
+    held, units.target = nil, "deadally"
+    stateIs("a dead target gets nothing", "none")
+    units.target, units.player = nil, "deadally"
+    stateIs("nothing while I am dead", "none")
+    units.player, combat = "ally", true
+    stateIs("works in combat", "self")
+    combat, bns.db.disableInCombat = false, true
+    bns.Button.UpdateDriver()
+    stateIs("in-combat Blessings off, out of combat", "self")
+    combat = true
+    stateIs("in-combat Blessings off, in combat", "none")
+    combat, bns.db.disableInCombat, autoSelf = false, false, false
+    bns.Button.UpdateDriver()
+    stateIs("off: no target gets nothing", "none")
+
+    -- "/target Bob" and the press in one macro: the game hasn't updated the state yet.
+    autoSelf = true
+    bns.Button.Refresh()
+    fake:SetAttribute("state-cast", "self")
+    units.target = "ally"
+    scripts.PreClick()
+    expect("same-frame target: cast on the target", attrs.unit, "target")
+    expect("same-frame target: with the target's spell", attrs.spell == attrs["spell-target"]
+        and bns.Button.decisions.target.guid, who.guid)
+    units.target = "enemy"
+    scripts.PreClick()
+    expect("same-frame hostile target: nothing is cast", attrs.type, "none")
+    units.target = nil
+    scripts.PreClick()
+    expect("same-frame target cleared: cast on me", attrs.type == "spell" and attrs.unit, "player")
+    combat, units.target = true, "ally"
+    scripts.PreClick()
+    expect("same-frame target in combat: attributes are untouched", attrs.unit, "player")
+    combat = false
+
+    -- Core.lua rebuilds the rules when the setting changes.
+    local onEvent, refreshes = nil, 0
+    CreateFrame = function()
+        return { RegisterEvent = function() end, SetScript = function(_, _, fn) onEvent = fn end }
+    end
+    assert(loadfile("Core.lua"))("BestowBlessing",
+        { Button = { RequestRefresh = function() refreshes = refreshes + 1 end } })
+    onEvent(nil, "CVAR_UPDATE", "autoSelfCast", "0")
+    expect("Auto Self Cast changed: re-decides", refreshes, 1)
+    onEvent(nil, "CVAR_UPDATE", "someOtherSetting", "0")
+    expect("another setting changed: ignored", refreshes, 1)
     print = realPrint
 end
 
