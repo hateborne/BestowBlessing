@@ -134,9 +134,9 @@ end
 -- Spell whose range is being watched (SPELL_RANGE_CHECK_UPDATE), and its last result.
 local rangeSpell, inRange = nil, nil
 
---- Greys our macro's icon when the button would cast nothing (hostile, dead or missing target,
--- an invalid focus with the Focus Cast key held, or a target too low level), reddens it when out of range, and
--- restores it otherwise.
+--- Greys our macro's icon when the button would cast nothing (hostile or dead target, no target
+-- without Auto Self Cast, an invalid focus with the Focus Cast key held, or a target too low level),
+-- reddens it when out of range, and restores it otherwise.
 local function Tint(button, index)
     if not IsOurs(button, index or FindMacro()) or not button.icon then return end
     if not ns.isPaladin or not ns.Button.GetSpell() then

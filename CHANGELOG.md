@@ -1,5 +1,9 @@
 # BestowBlessing
 
+## Unreleased
+
+- Fixed: with no target, the button now casts on you when the game's Auto Self Cast is on (Settings > Combat > Self Cast).
+
 ## v0.1.1
 
 - Fixed: a friendly player targeted during combat got nothing and "No valid unit." The button now casts Blessing of Kings (Might before you learn Kings), and says which Blessing it would have chosen when that differs.
